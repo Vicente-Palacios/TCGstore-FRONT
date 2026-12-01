@@ -10,6 +10,7 @@ import CatalogPage from "./pages/CatalogPage";
 import InventoryPage from "./pages/InventoryPage";
 import AdminPage from "./pages/AdminPage";
 import CartPage from "./pages/CartPage";
+import MyOrdersPage from "./pages/MyOrdersPage";
 import NotAuthorizedPage from "./pages/NotAuthorizedPage";
 
 function App() {
@@ -63,9 +64,10 @@ function App() {
                 <Route path="/admin" element={<AdminPage />} />
               </Route>
 
-              {/* Solo Cliente puede agregar cartas al carrito */}
+              {/* Solo Cliente puede comprar y ver sus compras */}
               <Route element={<ProtectedRoute allowedRoles={["Cliente"]} />}>
                 <Route path="/carrito" element={<CartPage />} />
+                <Route path="/mis-compras" element={<MyOrdersPage />} />
               </Route>
 
               <Route path="/no-autorizado" element={<NotAuthorizedPage />} />

@@ -1,147 +1,117 @@
-```
-        ██████████████
-      ██░░░░░░░░░░░░░░██
-    ██░░░░░░██░░██░░░░░░██
-    ██░░░░░░░░░░░░░░░░░░██        ┌──────────────────────────┐
-    ██░░██░░░░░░░░░░██░░██        │  ♠  T C G   S T O R E  ♠ │
-    ████░░░░▓▓▓▓▓▓░░░░████        │  ────────────────────── │
-      ██░░░░▓▓▓▓▓▓░░░░██          │   ⚡ Pikachu            │
-        ██░░░░░░░░░░██            │   Pokémon · Común       │
-      ██░░██░░░░░░██░░██          │   PV 60      Rojo       │
-      ██░░░░██████░░░░██          │  ────────────────────── │
-        ██░░░░░░░░░░██            │   Panel de Inventario    │
-          ██░░░░░░██              │   Frontend · React 19    │
-            ██████                └──────────────────────────┘
-```
+# TCG Store — Frontend
 
-# TCG Store — Frontend (Panel de Inventario)
+Aplicación web de TCG Store en **React 19 + TypeScript + Vite**, publicada en **Vercel**. El login es con **Amazon Cognito** (OAuth 2.0 / OIDC, Authorization Code) y **todas** las llamadas van al **API Gateway**, nunca directo a la EC2.
 
-Frontend en **React + TypeScript + Vite** para la plataforma **TCG Store**, la solución de gestión unificada para una red de tiendas de cartas coleccionables (TCG). Esta aplicación es el **panel de inventario**: permite iniciar sesión con AWS Cognito, listar cartas, buscarlas/filtrarlas por juego, y crear, editar o eliminar registros según el rol del usuario.
+La documentación completa del sistema (contexto, RF, RNF, historias de usuario, flujos y C4 nivel 2) está en el repositorio de la API: **TCGstore-BFF / docs**.
 
-> Este repositorio es el cliente web. El backend (API REST) vive en un repositorio aparte — ver [`TCGstore` (backend)](#) — y ambos se comunican a través de AWS API Gateway.
+## Funcionalidades por rol
 
----
+| Ruta | Pantalla | Rol |
+|---|---|---|
+| `/catalogo` | Catálogo con búsqueda y filtros | Todos |
+| `/inventario` | Crear y editar cartas | Admin, Colaborador |
+| `/admin` | Estadísticas, eliminar cartas, **Generar informe** | Admin |
+| `/carrito` | Carrito y **Confirmar compra** | Cliente |
+| `/mis-compras` | **Mis compras**: estado de cada compra, del pago y del inventario, con actualización automática | Cliente |
+| `/no-autorizado` | Aviso de permisos | — |
 
-## 🧩 Contexto del proyecto
+El front oculta lo que el rol no puede hacer, pero la autorización real la hace la API.
 
-TCG Store nace del caso de una red de 20 tiendas de cartas coleccionables que necesita unificar ventas, inventario, pedidos, notificaciones y reportes en una sola plataforma, con login corporativo, control de acceso por rol y trazabilidad de cada acción sobre el negocio.
+## C3 — Componentes
 
-Esta entrega corresponde al **módulo de inventario de cartas** de esa plataforma: la base sobre la que se construyen los siguientes módulos (ventas, pedidos, notificaciones, analítica). El resto de los sistemas descritos en el caso (mensajería con RabbitMQ, streaming con Kafka, microservicios adicionales) forman parte del roadmap del proyecto y no están incluidos en esta versión del frontend.
+```mermaid
+flowchart TD
+    U[Usuario] --> MAIN[main.tsx<br/>AuthProvider de react-oidc-context<br/>configuración de Cognito]
+    MAIN --> APP[App.tsx<br/>estados de login + rutas]
 
-### Decisiones de implementación vs. el enunciado original
+    subgraph CTX[Estado global · context/]
+        CARDS[CardsContext<br/>catálogo y CRUD]
+        CART[CartContext<br/>carrito en memoria]
+    end
 
-| Enunciado del caso | Implementado en este proyecto |
-|---|---|
-| Login corporativo con Azure AD (IDaaS) | **Amazon Cognito** (User Pool) como proveedor de identidad, vía `react-oidc-context` |
-| Frontend Angular con MSAL | **React 19 + TypeScript + Vite**, con `oidc-client-ts` para el flujo OIDC |
-| Backend detrás de AWS API Gateway | ✅ Se mantiene: todas las peticiones pasan por **API Gateway** antes de llegar al backend |
-| Despliegue en AWS EC2 con Docker | ✅ Se mantiene para el backend (ver README del backend) |
+    subgraph UI[Presentación]
+        LAYOUT[layouts/DashboardLayout<br/>TopBar + menú por rol]
+        GUARD[routes/ProtectedRoute<br/>+ hooks/useUserRoles]
+        PAGES[pages/<br/>Catalog · Inventory · Admin · Cart · MyOrders]
+        COMP[components/<br/>CardGrid · CardTile · CardFormPanel · LoginPanel]
+    end
 
----
+    subgraph API[Acceso a la API · api/]
+        A1[cardsApi.ts]
+        A2[informesApi.ts]
+        A3[comprasApi.ts]
+    end
 
-## 🔐 Autenticación y roles
-
-La app usa el flujo **Authorization Code (OIDC)** contra un **User Pool de Amazon Cognito**. Al iniciar sesión, el token entrega el claim `cognito:groups`, que la interfaz usa para determinar el rol del usuario y habilitar o esconder acciones:
-
-| Rol (grupo de Cognito) | Puede ver | Puede crear/editar | Puede eliminar |
-|---|:---:|:---:|:---:|
-| **Cliente** | ✅ | ❌ | ❌ |
-| **Colaborador** | ✅ | ✅ | ❌ |
-| **Admin** | ✅ | ✅ | ✅ |
-
-El `id_token` emitido por Cognito se envía en cada request al backend como `Authorization: Bearer <token>`, y el backend vuelve a validar el rol contra ese mismo token (la UI nunca es la única barrera de seguridad).
-
----
-
-## 🛠️ Stack técnico
-
-- **React 19** + **TypeScript**
-- **Vite** (dev server / build)
-- **react-oidc-context** + **oidc-client-ts** — integración OIDC con Cognito
-- **oxlint** — linting
-- Estilos con objetos `CSSProperties` inline (sin librería de UI externa), tema centralizado en `src/theme.ts`
-- Consumo de API vía `fetch` nativo (`src/api/cardsApi.ts`)
-
----
-
-## 📂 Estructura del proyecto
-
-```
-src/
-├── api/
-│   └── cardsApi.ts        # Cliente HTTP hacia el backend (fetch + Bearer token)
-├── components/
-│   ├── AuthShell.tsx      # Layout para pantallas de login/carga/error
-│   ├── LoginPanel.tsx     # Login, estados de carga y error de Cognito
-│   ├── TopBar.tsx         # Barra superior: usuario, roles, logout
-│   ├── CardGrid.tsx       # Búsqueda, filtro por juego y grilla de cartas
-│   ├── CardTile.tsx       # Tarjeta individual (vista + acciones)
-│   └── CardFormPanel.tsx  # Formulario de creación/edición
-├── config.ts               # URL base de la API (API Gateway)
-├── theme.ts                 # Paleta de colores, tipografías, radios
-├── types.ts                  # Tipos Card / CardInput + catálogos (juegos, rarezas, estados)
-├── App.tsx                    # Orquestación: auth, estado del inventario, permisos
-└── main.tsx                    # Bootstrap de React + configuración de Cognito (AuthProvider)
+    APP --> CTX --> LAYOUT --> GUARD --> PAGES --> COMP
+    CARDS --> A1
+    PAGES --> A2 & A3
+    MAIN <-->|OAuth 2.0 / OIDC| COG[Amazon Cognito]
+    A1 & A2 & A3 -->|HTTPS + Bearer JWT<br/>VITE_API_BASE_URL| GW[API Gateway]
 ```
 
----
+| Capa | Archivos | Responsabilidad |
+|---|---|---|
+| **Arranque / Auth** | `main.tsx`, `App.tsx`, `components/AuthShell`, `LoginPanel` | Configura Cognito, maneja carga, error y login, define las rutas. |
+| **Rutas y roles** | `routes/ProtectedRoute.tsx`, `hooks/useUserRoles.ts` | Lee `cognito:groups` del token y protege cada ruta. |
+| **Estado** | `context/CardsContext.tsx`, `context/CartContext.tsx` | Catálogo compartido (con recarga después de una compra) y carrito. |
+| **Páginas** | `pages/*.tsx` | Una pantalla por ruta. |
+| **Componentes** | `components/*.tsx` | Piezas reutilizables (grilla, tarjeta, formulario). |
+| **API** | `api/*.ts`, `config.ts` | Única capa que hace `fetch`; agrega `Authorization: Bearer` y traduce errores a mensajes legibles. |
+| **Tipos** | `types.ts` | Contratos que reflejan los DTO de la API (`Card`, `Compra`…). |
 
-## 🚀 Puesta en marcha local
+## Flujo de compra (Evaluación 3)
 
-### Requisitos
-- Node.js 18+
-- Un User Pool de Cognito ya configurado (o las credenciales del ambiente compartido del equipo)
+1. En **Carrito**, el Cliente pulsa **Confirmar compra**.
+2. `comprasApi.crearCompra()` envía `POST /api/compras` con solo `{cardId, quantity}` (el precio lo pone la API).
+3. La API responde **202**; el carrito se vacía y se abre **Mis compras** con la compra nueva destacada.
+4. **Mis compras** llama a `GET /api/compras/mias` cada 3 s mientras haya compras "Procesando" (hasta 1 minuto), y muestra el estado del 💳 pago y del 📦 inventario a medida que los consumers de Kafka terminan.
+5. Al terminar, se recarga el catálogo (el stock cambió).
 
-### Instalación
+Si no hay stock suficiente, la API responde 409 y el mensaje aparece sobre el botón.
 
-```bash
-npm install
+Los informes y las compras usan el `id_token` (trae el `email` del usuario); el catálogo usa el `access_token`.
+
+## Contratos usados
+
+| Operación | Método y ruta | Respuesta |
+|---|---|---|
+| Listar / crear / editar / eliminar cartas | `GET/POST /api/cards`, `PUT/DELETE /api/cards/{id}` | 200 / 201 / 204 |
+| Generar informe | `POST /api/informes/generar` | 202 `{informeId}` |
+| Confirmar compra | `POST /api/compras` | 202 `{compraId, status, total}` · 409 · 503 |
+| Mis compras | `GET /api/compras/mias` | 200 `Compra[]` |
+
+## Configuración
+
+```powershell
+npm ci
+Copy-Item .env.example .env.local   # completar con los valores del ambiente
 npm run dev
 ```
 
-La app queda disponible en `http://localhost:5173`.
-
-### Configuración
-
-Actualmente la configuración vive directamente en el código (pensado para el ambiente de desarrollo/demo del equipo):
-
-- **`src/config.ts`** → `API_BASE_URL`: endpoint de API Gateway que expone el backend.
-- **`src/main.tsx`** → `cognitoAuthConfig`: `authority`, `client_id` y `redirect_uri` del User Pool de Cognito.
-
-> 💡 Mejora sugerida para producción: mover estos valores a variables de entorno (`import.meta.env.VITE_*`) para no hardcodear IDs de Cognito ni URLs de API por ambiente.
-
-### Scripts disponibles
-
-| Comando | Descripción |
+| Variable | Valor |
 |---|---|
-| `npm run dev` | Levanta el servidor de desarrollo (Vite + HMR) |
-| `npm run build` | Compila TypeScript y genera el build de producción |
-| `npm run preview` | Sirve el build de producción localmente |
-| `npm run lint` | Corre oxlint sobre el proyecto |
+| `VITE_COGNITO_AUTHORITY` | `https://cognito-idp.us-east-1.amazonaws.com/<user-pool-id>` |
+| `VITE_COGNITO_CLIENT_ID` | Client ID del App client (SPA) |
+| `VITE_API_BASE_URL` | URL del API Gateway, sin `/` final |
 
----
+En **Vercel**: Settings → Environment Variables con los mismos nombres, y volver a desplegar después de cambiarlas (Vite las incorpora al compilar). Las variables `VITE_*` quedan visibles en el navegador: nunca pongas ahí secretos (ni el API Token del Gateway).
 
-## 🔌 Endpoints consumidos
+| Comando | Uso |
+|---|---|
+| `npm run dev` | Servidor de desarrollo |
+| `npm run build` | Revisión de TypeScript + build a `dist/` |
+| `npm run lint` | oxlint |
 
-Todas las llamadas van contra `API_BASE_URL` (API Gateway) e incluyen el header `Authorization: Bearer <id_token>`.
+## Despliegue
 
-| Acción | Método | Endpoint | Rol mínimo requerido |
-|---|---|---|---|
-| Listar cartas | `GET` | `/api/cards` | Cualquier usuario autenticado |
-| Ver una carta | `GET` | `/api/cards/{id}` | Cualquier usuario autenticado |
-| Crear carta | `POST` | `/api/cards` | Colaborador / Admin |
-| Editar carta (reemplazo completo) | `PUT` | `/api/cards/{id}` | Colaborador / Admin |
-| Eliminar carta | `DELETE` | `/api/cards/{id}` | Admin |
+Vercel despliega automáticamente cada push a `main` (CI/CD de Vercel). `vercel.json` redirige todas las rutas a `index.html` para que funcionen las rutas de React Router al recargar.
 
-El detalle completo de contratos (DTOs), respuestas de error y variables de entorno del backend está en el README del repositorio backend.
+## Problemas frecuentes
 
----
-
-## ✨ Funcionalidades actuales
-
-- Login/logout contra Cognito con manejo de estados de carga y error.
-- Listado de cartas con **búsqueda** por nombre/edición y **filtro** por juego (Pokémon, Magic, Yu-Gi-Oh!, etc.), calculados en el cliente.
-- Alta, edición y baja de cartas mediante un panel lateral con validación básica de formulario.
-- Actualización optimista al eliminar (se revierte si la API falla).
-- UI adaptada por rol: los usuarios de solo lectura ven un aviso y no tienen acceso a los botones de edición/borrado.
-
+| Síntoma | Revisar |
+|---|---|
+| Error al iniciar sesión | Authority, client ID y callback URL en Cognito |
+| Error CORS | Origen exacto de Vercel en el CORS del API Gateway |
+| 401 / 403 | Token vencido (volver a entrar) o grupo del usuario |
+| "No se pudo enviar la compra…" (503) | Kafka en la EC2 (`docker compose ps` en `~/tcgstore-kafka`) |
+| La compra queda en "Procesando" | Consumers de pago en la EC2 (`docker logs consumer-pago-cobro`) |
