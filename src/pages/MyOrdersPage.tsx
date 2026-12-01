@@ -95,6 +95,7 @@ export default function MyOrdersPage() {
           <h1 style={styles.title}>Mis compras</h1>
           <p style={styles.subtitle}>
             Cada compra se procesa en dos partes: el cobro y el descuento de inventario.
+            {compras.length > 0 && ` · ${compras.length} compra${compras.length === 1 ? "" : "s"}`}
           </p>
         </div>
         <button style={styles.refreshButton} onClick={load}>
