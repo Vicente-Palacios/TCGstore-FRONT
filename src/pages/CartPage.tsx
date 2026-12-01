@@ -127,7 +127,7 @@ export default function CartPage() {
 
           <div style={styles.checkoutRow}>
             <span style={styles.checkoutHint}>
-              El pago y el stock se confirman en segundos. Puedes seguir el estado en «Mis compras».
+              El pago y el stock se confirman en segundos (pasarela simulada: las compras sobre US$10.000 se rechazan). Sigue el estado en «Mis compras».
             </span>
             <button
               style={{ ...styles.checkoutButton, ...(buying ? styles.checkoutButtonBusy : {}) }}
