@@ -33,6 +33,11 @@ export default function DashboardLayout() {
             Carrito{totalItems > 0 ? ` (${totalItems})` : ""}
           </NavLink>
         )}
+        {isCliente && (
+          <NavLink to="/mis-compras" style={linkStyle}>
+            Mis compras
+          </NavLink>
+        )}
       </nav>
 
       <main style={styles.main}>

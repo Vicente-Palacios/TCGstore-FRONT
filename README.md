@@ -1,108 +1,117 @@
-TCGstore — Frontend
-Aplicación web de TCGstore para consultar y administrar cartas coleccionables y solicitar informes. Desarrollada con React, TypeScript y Vite. La autenticación se integra con Amazon Cognito y las solicitudes de datos se envían a la API configurada, normalmente AWS API Gateway.
-Funcionalidades
-- Inicio de sesión con Cognito mediante OpenID Connect y flujo Authorization Code.
-- Catálogo con búsqueda y filtros, carrito y vistas de inventario y administración.
-- Creación y edición de cartas para Admin y Colaborador; eliminación para Admin.
-- Solicitud de informes desde la vista de administración para Admin.
-- Rutas protegidas y adaptación de la interfaz según grupos de Cognito.
-La autorización definitiva se aplica en el BFF. El carrito es estado del cliente; no se documenta como venta persistida ni como integración de pagos.
-Tecnologías
-React 19, TypeScript, Vite, React Router, react-oidc-context, oidc-client-ts y API fetch.
-Requisitos
-- Node.js compatible con las versiones de Vite del proyecto y npm. Se recomienda Node 24 LTS.
-- Un User Pool de Cognito, cliente SPA y API configurados para el ambiente elegido.
-Instalación y ejecución
-Desde la carpeta raíz del frontend, en PowerShell:
-npm ci
-Copy-Item .env.example .env.local
-Edita .env.local con los valores de tu ambiente:
-VITE_COGNITO_AUTHORITY=https://cognito-idp.<region>.amazonaws.com/<user-pool-id>
-VITE_COGNITO_CLIENT_ID=<client-id>
-VITE_API_BASE_URL=https://<api-gateway>
-La URL de la API debe ir sin barra final. Configura en Cognito la URL exacta del frontend como callback, por ejemplo http://localhost:5173; revisa también la configuración de cierre de sesión. La API debe permitir el origen mediante CORS.
-npm run dev
-Abre la URL indicada por Vite, normalmente http://localhost:5173.
-Comando	Función
-npm run dev	Inicia el servidor de desarrollo.
-npm run build	Comprueba TypeScript y genera dist/.
-npm run preview	Sirve localmente el build generado.
-npm run lint	Ejecuta oxlint.
+# TCG Store — Frontend
 
+Aplicación web de TCG Store en **React 19 + TypeScript + Vite**, publicada en **Vercel**. El login es con **Amazon Cognito** (OAuth 2.0 / OIDC, Authorization Code) y **todas** las llamadas van al **API Gateway**, nunca directo a la EC2.
 
-Configuración en Vercel
-Importa el repositorio en Vercel, configura las tres variables VITE_* para el ambiente correspondiente y realiza un nuevo despliegue después de modificarlas: Vite las incorpora al compilar. vercel.json configura la reescritura para las rutas de la SPA. Agrega el origen de Vercel a las callback URLs de Cognito y a CORS del API Gateway.
+La documentación completa del sistema (contexto, RF, RNF, historias de usuario, flujos y C4 nivel 2) está en el repositorio de la API: **TCGstore-BFF / docs**.
 
-Las variables VITE_* quedan expuestas en el navegador: no incluyas contraseñas, claves secretas, credenciales de AWS ni el secreto del Gateway.
-Comunicación y seguridad
-El cliente usa /api/cards para el catálogo y POST /api/informes/generar para solicitar informes. La respuesta 202 indica que la solicitud fue aceptada, no que el informe ya terminó.
+## Funcionalidades por rol
 
-En esta versión CardsContext envía access_token y AdminPage envía id_token para informes. Hay que comprobar que el API Gateway y el BFF admitan los tokens enviados, validen el cliente y apliquen los permisos esperados; los scopes no se deben dar por validados solo porque existan en el token. No subas tokens reales a Git.
-Estructura
-- src/api/: llamadas HTTP para cartas e informes.
-- src/components/, src/pages/ y src/layouts/: interfaz.
-- src/context/: estado del catálogo y carrito.
-- src/hooks/ y src/routes/: roles y protección de rutas.
-- src/main.tsx: configuración de Cognito y arranque.
-- src/config.ts: dirección base de la API.
-Solución de problemas
-- Error al iniciar sesión: comprueba issuer, client ID y callback URL en Cognito.
-- Error CORS: habilita el origen exacto y los métodos/cabeceras necesarios en API Gateway.
-- 401 o 403: revisa token, configuración del authorizer y grupo del usuario; 403 también puede indicar falta de permisos.
-- Variables cambiadas en Vercel sin efecto: vuelve a desplegar el frontend.
-Arquitectura del cliente
+| Ruta | Pantalla | Rol |
+|---|---|---|
+| `/catalogo` | Catálogo con búsqueda y filtros | Todos |
+| `/inventario` | Crear y editar cartas | Admin, Colaborador |
+| `/admin` | Estadísticas, eliminar cartas, **Generar informe** | Admin |
+| `/carrito` | Carrito y **Confirmar compra** | Cliente |
+| `/mis-compras` | **Mis compras**: estado de cada compra, del pago y del inventario, con actualización automática | Cliente |
+| `/no-autorizado` | Aviso de permisos | — |
+
+El front oculta lo que el rol no puede hacer, pero la autorización real la hace la API.
+
+## C3 — Componentes
+
 ```mermaid
 flowchart TD
-  U[Usuario] --> R[React en el navegador]
-  V[Vercel: archivos del frontend] --> R
-  R <-->|Login OIDC| C[Cognito]
-  R -->|HTTPS y Bearer token| G[API Gateway]
-  G --> B[BFF en EC2]
-  B --> D[PostgreSQL en Supabase]
-  B --> S[SNS: solicitudes de informes]
+    U[Usuario] --> MAIN[main.tsx<br/>AuthProvider de react-oidc-context<br/>configuración de Cognito]
+    MAIN --> APP[App.tsx<br/>estados de login + rutas]
+
+    subgraph CTX[Estado global · context/]
+        CARDS[CardsContext<br/>catálogo y CRUD]
+        CART[CartContext<br/>carrito en memoria]
+    end
+
+    subgraph UI[Presentación]
+        LAYOUT[layouts/DashboardLayout<br/>TopBar + menú por rol]
+        GUARD[routes/ProtectedRoute<br/>+ hooks/useUserRoles]
+        PAGES[pages/<br/>Catalog · Inventory · Admin · Cart · MyOrders]
+        COMP[components/<br/>CardGrid · CardTile · CardFormPanel · LoginPanel]
+    end
+
+    subgraph API[Acceso a la API · api/]
+        A1[cardsApi.ts]
+        A2[informesApi.ts]
+        A3[comprasApi.ts]
+    end
+
+    APP --> CTX --> LAYOUT --> GUARD --> PAGES --> COMP
+    CARDS --> A1
+    PAGES --> A2 & A3
+    MAIN <-->|OAuth 2.0 / OIDC| COG[Amazon Cognito]
+    A1 & A2 & A3 -->|HTTPS + Bearer JWT<br/>VITE_API_BASE_URL| GW[API Gateway]
 ```
-Vercel aloja los archivos compilados; no ejecuta el proceso Java del BFF. React utiliza la URL configurada para llegar al Gateway. El cliente no se conecta directamente a PostgreSQL ni contiene las credenciales de Supabase.
-Pantallas y rutas
-Ruta	Página	Acceso de interfaz
-/	Redirección al catálogo	Usuario autenticado.
-/catalogo	Catálogo de cartas	Usuario autenticado.
-/inventario	Gestión del inventario	Admin o Colaborador.
-/admin	Administración e informes	Admin.
-/carrito	Carrito	Cliente.
-/no-autorizado	Aviso de permisos insuficientes	Usuario autenticado.
 
+| Capa | Archivos | Responsabilidad |
+|---|---|---|
+| **Arranque / Auth** | `main.tsx`, `App.tsx`, `components/AuthShell`, `LoginPanel` | Configura Cognito, maneja carga, error y login, define las rutas. |
+| **Rutas y roles** | `routes/ProtectedRoute.tsx`, `hooks/useUserRoles.ts` | Lee `cognito:groups` del token y protege cada ruta. |
+| **Estado** | `context/CardsContext.tsx`, `context/CartContext.tsx` | Catálogo compartido (con recarga después de una compra) y carrito. |
+| **Páginas** | `pages/*.tsx` | Una pantalla por ruta. |
+| **Componentes** | `components/*.tsx` | Piezas reutilizables (grilla, tarjeta, formulario). |
+| **API** | `api/*.ts`, `config.ts` | Única capa que hace `fetch`; agrega `Authorization: Bearer` y traduce errores a mensajes legibles. |
+| **Tipos** | `types.ts` | Contratos que reflejan los DTO de la API (`Card`, `Compra`…). |
 
-Las rutas desconocidas redirigen al catálogo. App.tsx presenta la pantalla de acceso si no existe autenticación y maneja los estados de carga y error. ProtectedRoute comprueba los roles permitidos para cada ruta.
-Roles y responsabilidad de cada capa
-Los nombres de grupo son sensibles a su escritura: Admin, Colaborador y Cliente. useUserRoles.ts lee los grupos para adaptar la interfaz. Los guards no añaden automáticamente el token a cualquier petición: las funciones de API reciben el token que sus consumidores les pasan y construyen la cabecera Authorization.
+## Flujo de compra (Evaluación 3)
 
-El servidor debe verificar los permisos incluso si el botón no aparece. Para probar un rechazo por rol hay que llamar al endpoint con un token válido del rol que no tiene permiso.
-Flujo de inicio de sesión
-1. El usuario pulsa el botón de acceso y signinRedirect() inicia la redirección.
-2. Cognito presenta el inicio de sesión del User Pool.
-3. La aplicación recibe la respuesta en su origen, configurado como redirect_uri.
-4. La biblioteca procesa el flujo y la aplicación carga las pantallas autenticadas.
-5. El cliente llama a la API con la cabecera Bearer correspondiente.
-Los scopes solicitados en main.tsx son email openid phone. El callback limpia los parámetros de autenticación de la URL mediante onSigninCallback. La configuración del proveedor debe corresponder al ambiente local o de Vercel utilizado.
-Contratos HTTP utilizados
-Operación	Método	Ruta	Resultado esperado del BFF
-Listar	GET	/api/cards	200 y lista de cartas.
-Crear	POST	/api/cards	201 y carta creada.
-Actualizar	PUT	/api/cards/{id}	200 o 404.
-Eliminar	DELETE	/api/cards/{id}	204 o 404.
-Solicitar informe	POST	/api/informes/generar	202 e identificador.
+1. En **Carrito**, el Cliente pulsa **Confirmar compra**.
+2. `comprasApi.crearCompra()` envía `POST /api/compras` con solo `{cardId, quantity}` (el precio lo pone la API).
+3. La API responde **202**; el carrito se vacía y se abre **Mis compras** con la compra nueva destacada.
+4. **Mis compras** llama a `GET /api/compras/mias` cada 3 s mientras haya compras "Procesando" (hasta 1 minuto), y muestra el estado del 💳 pago y del 📦 inventario a medida que los consumers de Kafka terminan.
+5. Al terminar, se recarga el catálogo (el stock cambió).
 
+Si no hay stock suficiente, la API responde 409 y el mensaje aparece sobre el botón.
 
-Modelo de carta de referencia:
-{
-  "id": "identificador-generado-por-el-servidor",
-  "name": "Carta de ejemplo",
-  "game": "Pokémon",
-  "setName": "Edición de ejemplo",
-  "rarity": "Secreta",
-  "condition": "Near Mint",
-  "price": 100,
-  "stock": 3,
-  "imageUrl": "https://example.com/carta.png"
-}
-Los valores son ilustrativos. El alta no necesita enviar id. La API de informes acepta un tipo y parámetros, pero la identidad se obtiene en el servidor a partir del JWT. La confirmación visual de solicitud no demuestra el envío posterior de avisos o correos.
+Los informes y las compras usan el `id_token` (trae el `email` del usuario); el catálogo usa el `access_token`.
+
+## Contratos usados
+
+| Operación | Método y ruta | Respuesta |
+|---|---|---|
+| Listar / crear / editar / eliminar cartas | `GET/POST /api/cards`, `PUT/DELETE /api/cards/{id}` | 200 / 201 / 204 |
+| Generar informe | `POST /api/informes/generar` | 202 `{informeId}` |
+| Confirmar compra | `POST /api/compras` | 202 `{compraId, status, total}` · 409 · 503 |
+| Mis compras | `GET /api/compras/mias` | 200 `Compra[]` |
+
+## Configuración
+
+```powershell
+npm ci
+Copy-Item .env.example .env.local   # completar con los valores del ambiente
+npm run dev
+```
+
+| Variable | Valor |
+|---|---|
+| `VITE_COGNITO_AUTHORITY` | `https://cognito-idp.us-east-1.amazonaws.com/<user-pool-id>` |
+| `VITE_COGNITO_CLIENT_ID` | Client ID del App client (SPA) |
+| `VITE_API_BASE_URL` | URL del API Gateway, sin `/` final |
+
+En **Vercel**: Settings → Environment Variables con los mismos nombres, y volver a desplegar después de cambiarlas (Vite las incorpora al compilar). Las variables `VITE_*` quedan visibles en el navegador: nunca pongas ahí secretos (ni el API Token del Gateway).
+
+| Comando | Uso |
+|---|---|
+| `npm run dev` | Servidor de desarrollo |
+| `npm run build` | Revisión de TypeScript + build a `dist/` |
+| `npm run lint` | oxlint |
+
+## Despliegue
+
+Vercel despliega automáticamente cada push a `main` (CI/CD de Vercel). `vercel.json` redirige todas las rutas a `index.html` para que funcionen las rutas de React Router al recargar.
+
+## Problemas frecuentes
+
+| Síntoma | Revisar |
+|---|---|
+| Error al iniciar sesión | Authority, client ID y callback URL en Cognito |
+| Error CORS | Origen exacto de Vercel en el CORS del API Gateway |
+| 401 / 403 | Token vencido (volver a entrar) o grupo del usuario |
+| "No se pudo enviar la compra…" (503) | Kafka en la EC2 (`docker compose ps` en `~/tcgstore-kafka`) |
+| La compra queda en "Procesando" | Consumers de pago en la EC2 (`docker logs consumer-pago-cobro`) |

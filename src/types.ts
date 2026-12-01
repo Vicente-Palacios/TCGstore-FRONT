@@ -40,3 +40,31 @@ export const CONDITIONS = [
   "Jugada",
   "Dañada",
 ] as const;
+
+// --- Compras (Evaluación 3). Coincide con CompraResponseDto del backend (module/compras/dto) ---
+export type EstadoCompra = "PENDIENTE" | "COMPLETADA" | "RECHAZADA" | "ERROR";
+
+export interface CompraItem {
+  cardId: string;
+  cardName: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface Compra {
+  id: string;
+  status: EstadoCompra;
+  paymentStatus: string; // consumer pago-cobro: PENDIENTE | APROBADO | RECHAZADO | ANULADO | REEMBOLSADO
+  stockStatus: string; // consumer pago-inventario: PENDIENTE | DESCONTADO | SIN_STOCK | NO_APLICA | DEVUELTO
+  total: number;
+  createdAt: string;
+  updatedAt: string;
+  items: CompraItem[];
+}
+
+// Respuesta 202 de POST /api/compras
+export interface CompraCreada {
+  compraId: string;
+  status: EstadoCompra;
+  total: number;
+}
